@@ -21,7 +21,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.6",
     "hono": "^4.13.0",
-    "lucide-react": "^1.77.0",
+    "lucide-react": "^1.87.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "recharts": "^3.11.0"
