@@ -2,6 +2,12 @@ export type DepositStatus = 'active' | 'maturing_soon' | 'matured' | 'rolled_ove
 
 export type StoredDepositStatus = 'active' | 'matured' | 'rolled_over';
 
+export interface TermYmd {
+  years: number;
+  months: number;
+  days: number;
+}
+
 export interface DepositRecord {
   id: string;
   bankName: string;
@@ -9,8 +15,10 @@ export interface DepositRecord {
   startDate: string | null;
   /** YYYY-MM-DD */
   maturityDate: string;
-  /** 預入期間（年、例: 0.4, 0.5, 1, 3, 5, 7） */
+  /** 預入期間（年換算、例: 0.5, 1, 3, 5） */
   termYears: number;
+  /** 預入期間の年・月・日（厳密値。未指定の既存データは termYears から換算） */
+  termYmd?: TermYmd;
   /** 基本金利（%、例: 1.0） */
   baseRate: number;
   /** キャンペーン上乗せ金利（%、例: 0.25） */
@@ -40,6 +48,8 @@ export interface DepositWithComputed extends DepositRecord {
   daysUntilMaturity: number;
   /** 残存期間（年換算） */
   remainingYears: number;
+  /** 基準日から満期日までの残存期間（年・月・日） */
+  remainingYmd: TermYmd | null;
   /** 積替検討候補かどうか */
   isRolloverCandidate: boolean;
 }
@@ -86,6 +96,7 @@ export interface RolloverRequest {
   startDate: string | null;
   maturityDate: string;
   termYears: number;
+  termYmd?: TermYmd;
   baseRate: number;
   campaignRate: number;
   campaignNote: string;

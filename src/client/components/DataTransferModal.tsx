@@ -1,6 +1,10 @@
 import { Download, Upload, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { parseTermDepositCsv } from '../../shared/csvImport.js';
+import {
+  termYearsToYearsMonths,
+  yearsMonthsToTermYears,
+} from '../../shared/deposits.js';
 import type { AppSettings, DepositStore } from '../../shared/types.js';
 
 interface DataTransferModalProps {
@@ -33,8 +37,10 @@ export function DataTransferModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const initialMinTerm = termYearsToYearsMonths(settings.rolloverCandidateMinYears);
   const [maturingDays, setMaturingDays] = useState(String(settings.maturingSoonDays));
-  const [minYears, setMinYears] = useState(String(settings.rolloverCandidateMinYears));
+  const [minYears, setMinYears] = useState(String(initialMinTerm.years));
+  const [minMonths, setMinMonths] = useState(String(initialMinTerm.months));
   const [maxRate, setMaxRate] = useState(String(settings.rolloverCandidateMaxRate));
 
   const csvPreview = useMemo(() => {
@@ -89,7 +95,10 @@ export function DataTransferModal({
     try {
       await onSaveSettings({
         maturingSoonDays: Math.max(1, Number(maturingDays) || 90),
-        rolloverCandidateMinYears: Math.max(0, Number(minYears) || 1.0),
+        rolloverCandidateMinYears: yearsMonthsToTermYears(
+          Math.max(0, Number(minYears) || 0),
+          Math.max(0, Number(minMonths) || 0),
+        ),
         rolloverCandidateMaxRate: Math.max(0, Number(maxRate) || 1.0),
       });
       onClose();
@@ -240,16 +249,36 @@ export function DataTransferModal({
                 />
               </div>
               <div className="form-field">
-                <label htmlFor="set-min-years">積替検討候補：最小残存期間（年）</label>
-                <input
-                  id="set-min-years"
-                  className="input"
-                  type="number"
-                  min={0}
-                  step={0.1}
-                  value={minYears}
-                  onChange={(e) => setMinYears(e.target.value)}
-                />
+                <label htmlFor="set-min-years">積替検討候補：最小残存期間</label>
+                <div className="term-split-input">
+                  <div className="term-split-unit">
+                    <input
+                      id="set-min-years"
+                      className="input"
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={minYears}
+                      onChange={(e) => setMinYears(e.target.value)}
+                      aria-label="最小残存期間（年）"
+                    />
+                    <span>年</span>
+                  </div>
+                  <div className="term-split-unit">
+                    <input
+                      id="set-min-months"
+                      className="input"
+                      type="number"
+                      min={0}
+                      max={11}
+                      step={1}
+                      value={minMonths}
+                      onChange={(e) => setMinMonths(e.target.value)}
+                      aria-label="最小残存期間（ヶ月）"
+                    />
+                    <span>ヶ月</span>
+                  </div>
+                </div>
               </div>
               <div className="form-field">
                 <label htmlFor="set-max-rate">積替検討候補：最大金利（%未満）</label>
