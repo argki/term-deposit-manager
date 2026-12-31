@@ -1,7 +1,17 @@
-import { X } from 'lucide-react';
-import { useState } from 'react';
-import { addYearsToIsoDate, calculateEstimatedInterest } from '../../shared/deposits.js';
-import type { DepositWithComputed, RolloverRequest } from '../../shared/types.js';
+import { AlertTriangle, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import {
+  addTermYmdToIsoDate,
+  calcTermYmdFromDates,
+  calculateEstimatedInterest,
+  formatTermYmd,
+  getDepositTermYmd,
+  isSameTermYmd,
+  normalizeTermYmd,
+  parseIsoDate,
+  termYmdToTermYears,
+} from '../../shared/deposits.js';
+import type { DepositWithComputed, RolloverRequest, TermYmd } from '../../shared/types.js';
 import type { CreateDepositInput } from '../api.js';
 
 interface DepositFormModalProps {
@@ -12,6 +22,38 @@ interface DepositFormModalProps {
   onSubmitCreate: (input: CreateDepositInput) => Promise<void>;
   onSubmitEdit: (id: string, input: CreateDepositInput) => Promise<void>;
   onSubmitRollover: (sourceId: string, input: RolloverRequest) => Promise<void>;
+}
+
+interface PendingConfirm {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+function formatSlashDate(iso: string): string {
+  return iso ? iso.replace(/-/g, '/') : '未入力';
+}
+
+function isReasonableIsoDate(iso: string): boolean {
+  const parsed = parseIsoDate(iso);
+  if (!parsed) return false;
+  const year = parsed.getUTCFullYear();
+  return year >= 1900 && year <= 2200;
+}
+
+function parseInputYmd(rawYears: string, rawMonths: string, rawDays: string): TermYmd {
+  return normalizeTermYmd({
+    years: Math.max(0, Math.floor(Number(rawYears) || 0)),
+    months: Math.max(0, Math.floor(Number(rawMonths) || 0)),
+    days: Math.max(0, Math.floor(Number(rawDays) || 0)),
+  });
+}
+
+function hasAnyTerm(ymd: TermYmd): boolean {
+  return ymd.years > 0 || ymd.months > 0 || ymd.days > 0;
 }
 
 export function DepositFormModal({
@@ -26,20 +68,23 @@ export function DepositFormModal({
   const isRollover = mode === 'rollover';
   const isEdit = mode === 'edit';
 
-  const [bankName, setBankName] = useState(initialDeposit?.bankName ?? '');
-  const [startDate, setStartDate] = useState(
-    isRollover
-      ? (initialDeposit?.maturityDate ?? '')
-      : (initialDeposit?.startDate ?? ''),
-  );
-  const [termYears, setTermYears] = useState(
-    String(initialDeposit?.termYears ?? 1),
-  );
-  const [maturityDate, setMaturityDate] = useState(
+  const initialTerm: TermYmd = initialDeposit
+    ? getDepositTermYmd(initialDeposit)
+    : { years: 1, months: 0, days: 0 };
+  const initialStartDate = isRollover
+    ? (initialDeposit?.maturityDate ?? '')
+    : (initialDeposit?.startDate ?? '');
+  const initialMaturityDate =
     isRollover && initialDeposit
-      ? (addYearsToIsoDate(initialDeposit.maturityDate, initialDeposit.termYears || 1) ?? '')
-      : (initialDeposit?.maturityDate ?? ''),
-  );
+      ? (addTermYmdToIsoDate(initialDeposit.maturityDate, initialTerm) ?? '')
+      : (initialDeposit?.maturityDate ?? '');
+
+  const [bankName, setBankName] = useState(initialDeposit?.bankName ?? '');
+  const [startDate, setStartDate] = useState(initialStartDate);
+  const [termYearsInput, setTermYearsInput] = useState(String(initialTerm.years));
+  const [termMonthsInput, setTermMonthsInput] = useState(String(initialTerm.months));
+  const [termDaysInput, setTermDaysInput] = useState(String(initialTerm.days));
+  const [maturityDate, setMaturityDate] = useState(initialMaturityDate);
   const [baseRate, setBaseRate] = useState(
     isRollover ? '' : String(initialDeposit?.baseRate ?? ''),
   );
@@ -58,33 +103,217 @@ export function DepositFormModal({
   const [settledInterest, setSettledInterest] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
 
+  const committedRef = useRef<{
+    startDate: string;
+    maturityDate: string;
+    term: TermYmd;
+  }>({
+    startDate: initialStartDate,
+    maturityDate: initialMaturityDate,
+    term: initialTerm,
+  });
+
+  const currentTerm = parseInputYmd(termYearsInput, termMonthsInput, termDaysInput);
+  const numTerm = termYmdToTermYears(currentTerm);
   const numBase = Number(baseRate) || 0;
   const numCampaign = Number(campaignRate) || 0;
   const totalRate = Number((numBase + numCampaign).toFixed(4));
   const numAmount = Number(amount) || 0;
-  const numTerm = Number(termYears) || 0;
   const est = calculateEstimatedInterest(numAmount, totalRate, numTerm);
 
-  const handleAutoCalcMaturity = (nextStart: string, nextTerm: string) => {
-    const t = Number(nextTerm);
-    if (nextStart && Number.isFinite(t) && t > 0) {
-      const calc = addYearsToIsoDate(nextStart, t);
-      if (calc) setMaturityDate(calc);
-    }
+  const isDateOrderInvalid =
+    isReasonableIsoDate(startDate) &&
+    isReasonableIsoDate(maturityDate) &&
+    maturityDate <= startDate;
+
+  const derivedFromDates =
+    isReasonableIsoDate(startDate) && isReasonableIsoDate(maturityDate)
+      ? calcTermYmdFromDates(startDate, maturityDate)
+      : null;
+  const hasTermMismatch =
+    derivedFromDates !== null && !isSameTermYmd(derivedFromDates, currentTerm);
+
+  const applyTermInputs = (term: TermYmd) => {
+    setTermYearsInput(String(term.years));
+    setTermMonthsInput(String(term.months));
+    setTermDaysInput(String(term.days));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  /** 預入期間（年・月・日）確定チェック。確認ダイアログを開いた場合は true を返す */
+  const checkAndCommitTerm = (onAfterConfirm?: () => void): boolean => {
+    if (pendingConfirm) return true;
+    const prev = committedRef.current;
+    const next = parseInputYmd(termYearsInput, termMonthsInput, termDaysInput);
+    applyTermInputs(next);
+
+    if (isSameTermYmd(next, prev.term)) return false;
+
+    if (!isReasonableIsoDate(startDate) || !hasAnyTerm(next)) {
+      committedRef.current = { ...prev, term: next };
+      return false;
+    }
+
+    const suggestedMaturity = addTermYmdToIsoDate(startDate, next);
+    if (!suggestedMaturity) {
+      committedRef.current = { ...prev, term: next };
+      return false;
+    }
+
+    if (!maturityDate) {
+      setMaturityDate(suggestedMaturity);
+      committedRef.current = { ...prev, maturityDate: suggestedMaturity, term: next };
+      return false;
+    }
+
+    if (suggestedMaturity === maturityDate) {
+      committedRef.current = { ...prev, term: next };
+      return false;
+    }
+
+    setPendingConfirm({
+      title: '満期日の変更確認',
+      message: `預入期間が「${formatTermYmd(prev.term)}」から「${formatTermYmd(next)}」に変更されました。満期日を ${formatSlashDate(maturityDate)} から ${formatSlashDate(suggestedMaturity)} に更新しますか？`,
+      confirmLabel: '満期日を更新する',
+      cancelLabel: 'キャンセル（元に戻す）',
+      onConfirm: () => {
+        setMaturityDate(suggestedMaturity);
+        committedRef.current = { ...prev, maturityDate: suggestedMaturity, term: next };
+        setPendingConfirm(null);
+        onAfterConfirm?.();
+      },
+      onCancel: () => {
+        applyTermInputs(prev.term);
+        setMaturityDate(prev.maturityDate);
+        setPendingConfirm(null);
+      },
+    });
+    return true;
+  };
+
+  /** 満期日 onChange 時：有効な日付になったら即座に判定・確認ダイアログを表示 */
+  const handleMaturityChange = (nextMaturity: string) => {
+    setMaturityDate(nextMaturity);
+    if (pendingConfirm) return;
+
+    const prev = committedRef.current;
+    if (!nextMaturity) {
+      committedRef.current = { ...prev, maturityDate: '' };
+      return;
+    }
+    if (!isReasonableIsoDate(nextMaturity) || nextMaturity === prev.maturityDate) return;
+    if (!isReasonableIsoDate(startDate)) {
+      committedRef.current = { ...prev, maturityDate: nextMaturity };
+      return;
+    }
+
+    const derived = calcTermYmdFromDates(startDate, nextMaturity);
+    if (!derived) {
+      committedRef.current = { ...prev, maturityDate: nextMaturity };
+      return;
+    }
+
+    if (!hasAnyTerm(prev.term)) {
+      applyTermInputs(derived);
+      committedRef.current = { ...prev, maturityDate: nextMaturity, term: derived };
+      return;
+    }
+
+    if (isSameTermYmd(derived, prev.term)) {
+      committedRef.current = { ...prev, maturityDate: nextMaturity };
+      return;
+    }
+
+    setPendingConfirm({
+      title: '預入期間の変更確認',
+      message: `満期日が ${formatSlashDate(prev.maturityDate)} から ${formatSlashDate(nextMaturity)} に変更されました。預入期間を「${formatTermYmd(prev.term)}」から「${formatTermYmd(derived)}」に更新しますか？`,
+      confirmLabel: '預入期間を更新する',
+      cancelLabel: 'キャンセル（元に戻す）',
+      onConfirm: () => {
+        applyTermInputs(derived);
+        committedRef.current = { ...prev, maturityDate: nextMaturity, term: derived };
+        setPendingConfirm(null);
+      },
+      onCancel: () => {
+        setMaturityDate(prev.maturityDate);
+        applyTermInputs(prev.term);
+        setPendingConfirm(null);
+      },
+    });
+  };
+
+  /** 預入日 onChange 時：有効な日付になったら即座に判定・確認ダイアログを表示 */
+  const handleStartDateChange = (nextStart: string) => {
+    setStartDate(nextStart);
+    if (pendingConfirm) return;
+
+    const prev = committedRef.current;
+    if (!nextStart) {
+      committedRef.current = { ...prev, startDate: '' };
+      return;
+    }
+    if (!isReasonableIsoDate(nextStart) || nextStart === prev.startDate) return;
+    if (!hasAnyTerm(prev.term)) {
+      if (isReasonableIsoDate(maturityDate)) {
+        const derived = calcTermYmdFromDates(nextStart, maturityDate);
+        if (derived) {
+          applyTermInputs(derived);
+          committedRef.current = { ...prev, startDate: nextStart, term: derived };
+          return;
+        }
+      }
+      committedRef.current = { ...prev, startDate: nextStart };
+      return;
+    }
+
+    const suggestedMaturity = addTermYmdToIsoDate(nextStart, prev.term);
+    if (!suggestedMaturity) {
+      committedRef.current = { ...prev, startDate: nextStart };
+      return;
+    }
+
+    if (!maturityDate) {
+      setMaturityDate(suggestedMaturity);
+      committedRef.current = { ...prev, startDate: nextStart, maturityDate: suggestedMaturity };
+      return;
+    }
+
+    if (suggestedMaturity === maturityDate) {
+      committedRef.current = { ...prev, startDate: nextStart };
+      return;
+    }
+
+    setPendingConfirm({
+      title: '満期日の変更確認',
+      message: `預入日が ${formatSlashDate(prev.startDate)} から ${formatSlashDate(nextStart)} に変更されました。満期日を ${formatSlashDate(maturityDate)} から ${formatSlashDate(suggestedMaturity)} に更新しますか？`,
+      confirmLabel: '満期日を更新する',
+      cancelLabel: '満期日は変更しない',
+      onConfirm: () => {
+        setMaturityDate(suggestedMaturity);
+        committedRef.current = { ...prev, startDate: nextStart, maturityDate: suggestedMaturity };
+        setPendingConfirm(null);
+      },
+      onCancel: () => {
+        committedRef.current = { ...prev, startDate: nextStart };
+        setPendingConfirm(null);
+      },
+    });
+  };
+
+  const executeSubmit = async (submitTerm: TermYmd) => {
     setError(null);
     setSubmitting(true);
     try {
+      const submitTermYears = termYmdToTermYears(submitTerm);
+
       if (isRollover && initialDeposit) {
         await onSubmitRollover(initialDeposit.id, {
           bankName: bankName.trim(),
           startDate: startDate.trim() || null,
           maturityDate: maturityDate.trim(),
-          termYears: numTerm,
+          termYears: submitTermYears,
+          termYmd: submitTerm,
           baseRate: numBase,
           campaignRate: numCampaign,
           campaignNote: campaignNote.trim(),
@@ -96,7 +325,8 @@ export function DepositFormModal({
           bankName: bankName.trim(),
           startDate: startDate.trim() || null,
           maturityDate: maturityDate.trim(),
-          termYears: numTerm,
+          termYears: submitTermYears,
+          termYmd: submitTerm,
           baseRate: numBase,
           campaignRate: numCampaign,
           totalRate,
@@ -116,6 +346,23 @@ export function DepositFormModal({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pendingConfirm) return;
+
+    if (isDateOrderInvalid) {
+      setError('満期日は預入日より後の日付を指定してください。');
+      return;
+    }
+
+    // Enterキー送信など onBlur を通らずに送信された場合にも未確認の変更をチェック
+    const pausedForConfirm = checkAndCommitTerm();
+    if (pausedForConfirm) return;
+
+    const submitTerm = parseInputYmd(termYearsInput, termMonthsInput, termDaysInput);
+    await executeSubmit(submitTerm);
   };
 
   const title =
@@ -188,33 +435,67 @@ export function DepositFormModal({
             </div>
 
             <div className="form-field">
-              <label htmlFor="dep-start">預入日（任意・入力すると満期日を自動計算）</label>
+              <label htmlFor="dep-start">預入日（任意・満期日を自動計算）</label>
               <input
                 id="dep-start"
                 className="input"
                 type="date"
                 value={startDate}
-                onChange={(e) => {
-                  setStartDate(e.target.value);
-                  handleAutoCalcMaturity(e.target.value, termYears);
-                }}
+                onChange={(e) => handleStartDateChange(e.target.value)}
               />
             </div>
 
             <div className="form-field">
-              <label htmlFor="dep-term">預入期間（年）</label>
-              <input
-                id="dep-term"
-                className="input"
-                type="number"
-                min={0.1}
-                step={0.1}
-                value={termYears}
-                onChange={(e) => {
-                  setTermYears(e.target.value);
-                  handleAutoCalcMaturity(startDate, e.target.value);
+              <label htmlFor="dep-term-years">預入期間</label>
+              <div
+                className="term-split-input"
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    checkAndCommitTerm();
+                  }
                 }}
-              />
+              >
+                <div className="term-split-unit">
+                  <input
+                    id="dep-term-years"
+                    className="input"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={termYearsInput}
+                    onChange={(e) => setTermYearsInput(e.target.value)}
+                    aria-label="預入期間（年）"
+                  />
+                  <span>年</span>
+                </div>
+                <div className="term-split-unit">
+                  <input
+                    id="dep-term-months"
+                    className="input"
+                    type="number"
+                    min={0}
+                    max={11}
+                    step={1}
+                    value={termMonthsInput}
+                    onChange={(e) => setTermMonthsInput(e.target.value)}
+                    aria-label="預入期間（ヶ月）"
+                  />
+                  <span>ヶ月</span>
+                </div>
+                <div className="term-split-unit">
+                  <input
+                    id="dep-term-days"
+                    className="input"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={termDaysInput}
+                    onChange={(e) => setTermDaysInput(e.target.value)}
+                    aria-label="預入期間（日）"
+                  />
+                  <span>日</span>
+                </div>
+              </div>
             </div>
 
             <div className="form-field">
@@ -225,7 +506,7 @@ export function DepositFormModal({
                 type="date"
                 required
                 value={maturityDate}
-                onChange={(e) => setMaturityDate(e.target.value)}
+                onChange={(e) => handleMaturityChange(e.target.value)}
               />
             </div>
 
@@ -297,9 +578,29 @@ export function DepositFormModal({
             )}
           </div>
 
+          {isDateOrderInvalid && (
+            <div className="banner banner-error" style={{ marginTop: 12, marginBottom: 0 }}>
+              満期日は預入日より後の日付を指定してください。
+            </div>
+          )}
+
+          {hasTermMismatch && derivedFromDates && (
+            <div className="banner banner-warning" style={{ marginTop: 12, marginBottom: 0 }}>
+              <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+              <span>
+                預入日〜満期日から算出した期間（
+                <strong>{formatTermYmd(derivedFromDates)}</strong>
+                ）と入力中の預入期間（
+                <strong>{formatTermYmd(currentTerm)}</strong>
+                ）が異なります。
+              </span>
+            </div>
+          )}
+
           <div className="banner banner-info" style={{ marginTop: 14, marginBottom: 0 }}>
             <span>
-              適用金利合計: <strong>{totalRate.toFixed(2)}%</strong> ／ 概算満期利息: 税引前{' '}
+              預入期間: <strong>{formatTermYmd(currentTerm)}</strong> ／ 適用金利合計:{' '}
+              <strong>{totalRate.toFixed(2)}%</strong> ／ 概算満期利息: 税引前{' '}
               <strong>{est.gross.toLocaleString('ja-JP')} 円</strong>・税引後{' '}
               <strong>{est.net.toLocaleString('ja-JP')} 円</strong>
             </span>
@@ -314,6 +615,30 @@ export function DepositFormModal({
             </button>
           </div>
         </form>
+
+        {pendingConfirm && (
+          <div className="modal-backdrop confirm-backdrop" role="dialog" aria-modal="true">
+            <div className="modal-panel confirm-panel" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <AlertTriangle size={18} style={{ color: '#b45309' }} />
+                  {pendingConfirm.title}
+                </h2>
+              </div>
+              <p style={{ margin: '0 0 16px', fontSize: '0.92rem', lineHeight: 1.6 }}>
+                {pendingConfirm.message}
+              </p>
+              <div className="modal-footer" style={{ marginTop: 0 }}>
+                <button type="button" className="btn" onClick={pendingConfirm.onCancel}>
+                  {pendingConfirm.cancelLabel}
+                </button>
+                <button type="button" className="btn btn-primary" onClick={pendingConfirm.onConfirm}>
+                  {pendingConfirm.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

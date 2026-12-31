@@ -5,12 +5,13 @@ import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { exportDepositsToCsv } from '../shared/csvExport.js';
 import { parseTermDepositCsv } from '../shared/csvImport.js';
-import { parseIsoDate, validateStoreJson } from '../shared/deposits.js';
+import { normalizeTermYmd, parseIsoDate, validateStoreJson } from '../shared/deposits.js';
 import type {
   AppSettings,
   DepositRecord,
   RolloverRequest,
   StoredDepositStatus,
+  TermYmd,
 } from '../shared/types.js';
 import { createStoreEventBus, type StoreEventBus } from './events.js';
 import type { StoreRepository } from './store.js';
@@ -49,6 +50,19 @@ function normalizeDepositInput(body: Record<string, unknown>, nowIso: string): D
   }
 
   const termYears = toFiniteNumber(body.termYears, 0);
+  const rawTermYmd = body.termYmd as Record<string, unknown> | undefined;
+  const termYmd: TermYmd | undefined =
+    rawTermYmd &&
+    typeof rawTermYmd === 'object' &&
+    typeof rawTermYmd.years === 'number' &&
+    typeof rawTermYmd.months === 'number' &&
+    typeof rawTermYmd.days === 'number'
+      ? normalizeTermYmd({
+          years: rawTermYmd.years,
+          months: rawTermYmd.months,
+          days: rawTermYmd.days,
+        })
+      : undefined;
   const baseRate = toFiniteNumber(body.baseRate, 0);
   const campaignRate = toFiniteNumber(body.campaignRate, 0);
   const totalRate =
@@ -69,6 +83,7 @@ function normalizeDepositInput(body: Record<string, unknown>, nowIso: string): D
     startDate,
     maturityDate,
     termYears,
+    ...(termYmd ? { termYmd } : {}),
     baseRate,
     campaignRate,
     totalRate,
@@ -275,6 +290,7 @@ export function createApp(
             startDate: body.startDate ?? null,
             maturityDate: body.maturityDate,
             termYears: body.termYears ?? source.termYears,
+            termYmd: body.termYmd ?? source.termYmd,
             baseRate: body.baseRate ?? 0,
             campaignRate: body.campaignRate ?? 0,
             campaignNote: body.campaignNote ?? '',

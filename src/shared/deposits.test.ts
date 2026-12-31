@@ -1,14 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
+  addMonthsToIsoDate,
+  addTermYmdToIsoDate,
   addYearsToIsoDate,
+  calcTermYearsMonthsFromDates,
+  calcTermYmdFromDates,
   calculateEstimatedInterest,
   diffDays,
   enrichDeposit,
   enrichDeposits,
+  formatDepositTerm,
+  formatRemainingPeriod,
+  formatTermYearsMonths,
+  formatTermYmd,
   getDepositTraceChain,
   summarizeByMaturityYear,
   summarizePortfolio,
+  termYearsToYearsMonths,
+  termYmdToTermYears,
+  yearsMonthsToTermYears,
 } from './deposits.js';
 import type { DepositRecord } from './types.js';
 
@@ -118,5 +129,99 @@ describe('deposits domain logic', () => {
     const { gross, net } = calculateEstimatedInterest(1_000_000, 1.0, 1);
     expect(gross).toBe(10_000);
     expect(net).toBe(7_968);
+  });
+
+  it('converts and formats termYears as years and months', () => {
+    expect(termYearsToYearsMonths(0)).toEqual({ years: 0, months: 0 });
+    expect(termYearsToYearsMonths(0.25)).toEqual({ years: 0, months: 3 });
+    expect(termYearsToYearsMonths(0.4)).toEqual({ years: 0, months: 5 });
+    expect(termYearsToYearsMonths(0.5)).toEqual({ years: 0, months: 6 });
+    expect(termYearsToYearsMonths(1.5)).toEqual({ years: 1, months: 6 });
+
+    expect(yearsMonthsToTermYears(0, 6)).toBe(0.5);
+    expect(yearsMonthsToTermYears(0, 3)).toBe(0.25);
+    expect(yearsMonthsToTermYears(1, 6)).toBe(1.5);
+    expect(termYearsToYearsMonths(yearsMonthsToTermYears(0, 5))).toEqual({ years: 0, months: 5 });
+
+    expect(formatTermYearsMonths(0)).toBe('-');
+    expect(formatTermYearsMonths(0.5)).toBe('6ヶ月');
+    expect(formatTermYearsMonths(1)).toBe('1年');
+    expect(formatTermYearsMonths(1.5)).toBe('1年6ヶ月');
+  });
+
+  it('formats remaining periods consistently including leap years', () => {
+    expect(formatRemainingPeriod(0)).toBe('満期到来');
+    expect(formatRemainingPeriod(20)).toBe('20日');
+    expect(formatRemainingPeriod(152)).toBe('5ヶ月');
+    expect(formatRemainingPeriod(182)).toBe('6ヶ月');
+    expect(formatRemainingPeriod(365)).toBe('1年');
+    expect(formatRemainingPeriod(366)).toBe('1年');
+    expect(formatRemainingPeriod(548)).toBe('1年6ヶ月');
+  });
+
+  it('clamps month-end dates when adding months or years', () => {
+    expect(addMonthsToIsoDate('2026-01-31', 1)).toBe('2026-02-28');
+    expect(addMonthsToIsoDate('2024-01-31', 1)).toBe('2024-02-29');
+    expect(addYearsToIsoDate('2024-02-29', 1)).toBe('2025-02-28');
+    expect(addYearsToIsoDate('2026-03-31', 0.25)).toBe('2026-06-30');
+  });
+
+  it('derives years and months from start and maturity dates', () => {
+    expect(calcTermYearsMonthsFromDates('2026-01-01', '2026-07-01')).toEqual({
+      years: 0,
+      months: 6,
+    });
+    expect(calcTermYearsMonthsFromDates('2026-01-31', '2026-02-28')).toEqual({
+      years: 0,
+      months: 1,
+    });
+    expect(calcTermYearsMonthsFromDates('2026-04-01', '2027-10-01')).toEqual({
+      years: 1,
+      months: 6,
+    });
+    expect(calcTermYearsMonthsFromDates('2026-07-01', '2026-06-01')).toBeNull();
+  });
+
+  it('supports exact year-month-day calculations including under 15 days', () => {
+    expect(calcTermYmdFromDates('2026-07-01', '2026-07-10')).toEqual({
+      years: 0,
+      months: 0,
+      days: 9,
+    });
+    expect(calcTermYmdFromDates('2026-04-01', '2026-10-06')).toEqual({
+      years: 0,
+      months: 6,
+      days: 5,
+    });
+    expect(calcTermYmdFromDates('2026-01-31', '2026-02-28')).toEqual({
+      years: 0,
+      months: 1,
+      days: 0,
+    });
+    expect(calcTermYmdFromDates('2024-02-29', '2025-02-28')).toEqual({
+      years: 1,
+      months: 0,
+      days: 0,
+    });
+    expect(calcTermYmdFromDates('2026-07-01', '2026-07-01')).toBeNull();
+    expect(calcTermYmdFromDates('2026-07-02', '2026-07-01')).toBeNull();
+
+    expect(addTermYmdToIsoDate('2026-07-01', { years: 0, months: 0, days: 9 })).toBe('2026-07-10');
+    expect(addTermYmdToIsoDate('2026-04-01', { years: 0, months: 6, days: 5 })).toBe('2026-10-06');
+    expect(addTermYmdToIsoDate('2026-01-31', { years: 0, months: 1, days: 0 })).toBe('2026-02-28');
+
+    expect(formatTermYmd({ years: 0, months: 0, days: 9 })).toBe('9日');
+    expect(formatTermYmd({ years: 1, months: 2, days: 3 })).toBe('1年2ヶ月3日');
+    expect(formatTermYmd({ years: 0, months: 0, days: 0 })).toBe('-');
+
+    const withYmd = makeDeposit({
+      startDate: '2026-07-01',
+      maturityDate: '2026-07-10',
+      termYmd: { years: 0, months: 0, days: 9 },
+      termYears: termYmdToTermYears({ years: 0, months: 0, days: 9 }),
+    });
+    expect(formatDepositTerm(withYmd)).toBe('9日');
+    const enriched = enrichDeposit(withYmd, DEFAULT_SETTINGS, '2026-07-01');
+    expect(enriched.remainingYmd).toEqual({ years: 0, months: 0, days: 9 });
   });
 });

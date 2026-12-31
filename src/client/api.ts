@@ -4,6 +4,7 @@ import type {
   DepositRecord,
   DepositStore,
   RolloverRequest,
+  TermYmd,
 } from '../shared/types.js';
 
 const CLIENT_ID =
@@ -42,6 +43,7 @@ export interface CreateDepositInput {
   startDate: string | null;
   maturityDate: string;
   termYears: number;
+  termYmd?: TermYmd;
   baseRate: number;
   campaignRate: number;
   totalRate?: number;

@@ -197,6 +197,13 @@ textarea {
   color: #115e59;
 }
 
+.banner-warning {
+  background: var(--candidate-bg);
+  border: 1px solid var(--candidate-border);
+  color: #92400e;
+  justify-content: flex-start;
+}
+
 /* Collapsible Summary Bar */
 .collapsible-card {
   background: var(--bg-surface);
@@ -591,6 +598,40 @@ table.deposit-table {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+.term-split-input {
+  display: flex;
+  gap: 6px;
+}
+
+.term-split-unit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.term-split-unit .input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 6px;
+}
+
+.term-split-unit span {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.confirm-backdrop {
+  z-index: 1100;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.confirm-panel {
+  max-width: 440px;
 }
 
 .modal-footer {

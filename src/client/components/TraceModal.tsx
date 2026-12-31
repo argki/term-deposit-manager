@@ -1,5 +1,5 @@
 import { ArrowDown, X } from 'lucide-react';
-import { getDepositTraceChain } from '../../shared/deposits.js';
+import { formatDepositTerm, getDepositTraceChain } from '../../shared/deposits.js';
 import type { DepositWithComputed } from '../../shared/types.js';
 import { formatDateWithWareki } from '../../shared/wareki.js';
 
@@ -50,7 +50,7 @@ export function TraceModal({ target, allDeposits, onClose }: TraceModalProps) {
                   </div>
                   <div style={{ fontSize: '0.88rem' }}>
                     満期日: <strong>{formatDateWithWareki(item.maturityDate)}</strong> ／ 期間:{' '}
-                    {item.termYears}年 ／ 金利: <strong>{item.totalRate.toFixed(2)}%</strong> ／
+                    {formatDepositTerm(item)} ／ 金利: <strong>{item.totalRate.toFixed(2)}%</strong> ／
                     金額: <strong>{item.amount.toLocaleString('ja-JP')} 円</strong>
                   </div>
                   {(item.campaignNote || item.maturityInterest !== null) && (

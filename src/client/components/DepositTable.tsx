@@ -6,7 +6,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Fragment } from 'react';
-import { calculateEstimatedInterest } from '../../shared/deposits.js';
+import {
+  calculateEstimatedInterest,
+  formatDepositTerm,
+  formatTermYmd,
+} from '../../shared/deposits.js';
 import type { BankSummary, DepositWithComputed } from '../../shared/types.js';
 import { formatDateWithWareki } from '../../shared/wareki.js';
 
@@ -154,10 +158,12 @@ export function DepositTable({
             <span className="sub-text">預入: {formatDateWithWareki(dep.startDate)}</span>
           )}
           {!isInactive && (
-            <span className="sub-text">残存約 {dep.remainingYears.toFixed(1)} 年</span>
+            <span className="sub-text">
+              {dep.remainingYmd ? `残存 ${formatTermYmd(dep.remainingYmd)}` : '満期到来'}
+            </span>
           )}
         </td>
-        <td className="num nowrap">{dep.termYears > 0 ? `${dep.termYears} 年` : '-'}</td>
+        <td className="num nowrap">{formatDepositTerm(dep)}</td>
         <td className="num nowrap">
           <strong>{dep.totalRate.toFixed(2)}%</strong>
           {dep.campaignRate > 0 && (
@@ -226,9 +232,10 @@ export function DepositTable({
         <div className="deposit-card-meta">
           <span>
             満期: <strong>{formatDateWithWareki(dep.maturityDate)}</strong>
-            {!isInactive && ` (残存約 ${dep.remainingYears.toFixed(1)}年)`}
+            {!isInactive &&
+              ` (${dep.remainingYmd ? `残存 ${formatTermYmd(dep.remainingYmd)}` : '満期到来'})`}
           </span>
-          <span>期間: {dep.termYears > 0 ? `${dep.termYears}年` : '-'}</span>
+          <span>期間: {formatDepositTerm(dep)}</span>
           {dep.maturityInterest !== null ? (
             <span>利息記録: {dep.maturityInterest.toLocaleString('ja-JP')} 円</span>
           ) : (
